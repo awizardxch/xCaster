@@ -9,7 +9,7 @@ It ships its own Chromium (via Electron), disables WebRTC AGC at the engine leve
 ## Download
 
 **Windows (x64)**
-[XCaster v1.4.7 — XCaster-win32-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.4.7/XCaster-win32-x64.zip)
+[XCaster v1.4.8 — XCaster-win32-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.4.8/XCaster-win32-x64.zip)
 
 **macOS (Apple Silicon / arm64)**
 [XCaster v1.4.7 — XCaster-darwin-arm64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.4.7/XCaster-darwin-arm64.zip)
@@ -20,6 +20,15 @@ It ships its own Chromium (via Electron), disables WebRTC AGC at the engine leve
 Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no installer required.
 
 > **macOS note:** First launch requires right-click → Open to bypass Gatekeeper (app is not notarized).
+
+---
+
+## What's new in v1.4.8
+
+### The Space stage and jumbotron show again
+- XCaster was still running on Chromium 128 (Electron 32), from August 2024. X's current Space interface left the stage and the jumbotron empty on that engine.
+- XCaster now runs on Electron 45.1.0 (Chromium 156).
+- The macOS builds are still v1.4.7.
 
 ---
 

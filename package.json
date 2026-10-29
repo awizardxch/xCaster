@@ -1,6 +1,6 @@
 {
   "name": "xcaster",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "description": "XCaster - standalone Windows shell for x.com with full DSP mixer and WebRTC AGC disabled. Stream X Spaces with clean, professional audio.",
   "main": "src/main.js",
   "private": true,
@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@electron/packager": "^20.0.0",
-    "electron": "^32.2.0",
+    "electron": "^45.1.0",
     "electron-builder": "^25.1.8"
   }
 }

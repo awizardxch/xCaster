@@ -518,9 +518,10 @@ function createWindow() {
                         dialog.showMessageBox(mainWindow, {
                             type: 'info',
                             title: 'About XCaster',
-                            message: 'XCaster v1.4.7',
+                            message: 'XCaster v1.4.8',
                             detail:
                                 'Standalone Windows shell for x.com with WebRTC AGC, noise suppression, and echo cancellation disabled.\n\n' +
+                                'v1.4.8 — Moves XCaster onto a current browser engine (Chromium 156, up from 128). X\'s Space stage and jumbotron came up empty on the old engine.\n\n' +
                                 'v1.4.7 — Removes a false "incoming Space audio has stopped" warning that could appear during a perfectly healthy Space, along with the automatic reconnect it triggered. Also stops several background checks from repeating work every few seconds, including one that could interrupt the broadcast of whoever is hosting.\n\n' +
                                 'v1.4.6 — Fixes the Space player minimising and re-expanding on its own. A background check was accidentally registering as a user interaction with the page every two seconds, and X treated that as you tapping the player.\n\n' +
                                 'v1.4.5 — Removes MetaMask and Chrome-extension support, which no longer had any interface and was loading extension code into every page on every launch. Adds F12 to open the console for the X tab, where XCaster logs its audio diagnostics.\n\n' +
@@ -761,11 +762,11 @@ ipcMain.handle('xfw:navigate-xview', (_e, tabId, url) => {
 });
 
 ipcMain.handle('xfw:back-xview', (_e, tabId) => {
-    xViews.get(tabId)?.webContents.goBack();
+    xViews.get(tabId)?.webContents.navigationHistory.goBack();
 });
 
 ipcMain.handle('xfw:forward-xview', (_e, tabId) => {
-    xViews.get(tabId)?.webContents.goForward();
+    xViews.get(tabId)?.webContents.navigationHistory.goForward();
 });
 
 ipcMain.handle('xfw:reload-xview', (_e, tabId) => {
@@ -774,11 +775,11 @@ ipcMain.handle('xfw:reload-xview', (_e, tabId) => {
 });
 
 ipcMain.handle('xfw:cangoback-xview', (_e, tabId) => {
-    return xViews.get(tabId)?.webContents.canGoBack() ?? false;
+    return xViews.get(tabId)?.webContents.navigationHistory.canGoBack() ?? false;
 });
 
 ipcMain.handle('xfw:cangoforward-xview', (_e, tabId) => {
-    return xViews.get(tabId)?.webContents.canGoForward() ?? false;
+    return xViews.get(tabId)?.webContents.navigationHistory.canGoForward() ?? false;
 });
 
 ipcMain.handle('xfw:devtools-xview', (_e, tabId) => {
