@@ -23,6 +23,25 @@ Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no 
 
 ---
 
+## What's new in v1.5.0 (unreleased)
+
+XCaster does one job: host the Space. Sound design lives in MixMage.
+
+### The Sounds tab is gone
+- Pads, kits, the synth, MIDI, the Loop Station and the piano roll are removed. MixMage covers all of it; bring it into the mix on **Aux 1** or **Aux 2**.
+- The mixer keeps Mic, Aux 1, Aux 2, xCaster, Speakers, Processing, Presets, FX (pitch shift / autotune) and Skin.
+- The overlay script drops from about 6,000 lines to 2,800, and Web MIDI is no longer granted to pages.
+
+### System default output behaves like a browser
+- On **System default**, XCaster no longer touches X's playback: no media element is captured and no audio context is re-routed.
+- Playback routing switches on only when you pick a specific output device in **Speakers**, and stays on until the page reloads.
+- The mic path is unchanged: X still gets the clean, processed mix with browser AGC, noise suppression and echo cancellation off.
+
+### No more virtual-cable installer
+- XCaster no longer checks for a virtual audio cable at first launch, and no longer downloads or runs the VB-Audio installer. Install a cable yourself if your setup needs one.
+
+---
+
 ## What's new in v1.4.8
 
 ### The Space stage and jumbotron show again

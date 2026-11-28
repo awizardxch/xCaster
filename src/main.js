@@ -6,10 +6,8 @@
 const { app, BrowserWindow, BrowserView, session, Menu, shell, ipcMain, dialog, protocol, net, powerSaveBlocker, webContents } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const https = require('https');
 const os = require('os');
 const { pathToFileURL } = require('url');
-const { execFile } = require('child_process');
 
 // True only for x.com / twitter.com (and their subdomains). Used to scope both
 // the response-header stripping and the sensitive permission grants (mic,
@@ -313,18 +311,16 @@ function createWindow() {
         },
     });
 
-    // Permission policy: low-risk grants (notifications, clipboard, pointer lock,
-    // Web MIDI) are allowed for any tab; the sensitive ones (microphone/camera,
+    // Permission policy: low-risk grants (notifications, clipboard, pointer lock)
+    // are allowed for any tab; the sensitive ones (microphone/camera,
     // location) are restricted to x.com/twitter.com so an arbitrary site opened
     // in the built-in browser can't silently capture them.
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-        // Low-risk permissions are allowed anywhere in the app. 'midi'/'midiSysex'
-        // are here because webview-preload.js injects the mixer overlay on EVERY
-        // page, so a hardware MIDI controller has to keep working outside X tabs
-        // too — scoping these to x.com would break the app-wide Sounds rig.
+        // Low-risk permissions are allowed anywhere in the app. Web MIDI used to
+        // be here for the built-in Sounds rig; that rig moved to MixMage, so MIDI
+        // now falls through to the default deny like any other unused capability.
         const globallyAllowed = [
             'notifications', 'pointerLock', 'clipboard-read', 'clipboard-sanitized-write',
-            'midi', 'midiSysex',
         ];
         if (globallyAllowed.includes(permission)) { callback(true); return; }
         // Sensitive permissions — microphone/camera ('media') and 'geolocation'
@@ -477,14 +473,6 @@ function createWindow() {
 
     mainWindow.loadFile(path.join(__dirname, 'shell.html'));
 
-    // Once the shell UI is ready, check for a virtual audio cable and prompt to
-    // install one if none is found — keeps XCaster's injection output isolated.
-    mainWindow.webContents.once('dom-ready', () => {
-        checkAndInstallVirtualCable().catch(err => {
-            console.warn('[XCaster] virtual cable check error', err);
-        });
-    });
-
     // Minimal menu: File / View / Help. Hidden by default (autoHideMenuBar).
     const template = [
         {
@@ -518,9 +506,10 @@ function createWindow() {
                         dialog.showMessageBox(mainWindow, {
                             type: 'info',
                             title: 'About XCaster',
-                            message: 'XCaster v1.4.8',
+                            message: 'XCaster v1.5.0',
                             detail:
                                 'Standalone Windows shell for x.com with WebRTC AGC, noise suppression, and echo cancellation disabled.\n\n' +
+                                'v1.5.0 — XCaster is slimmer and hosts the Space; sound design moved out. The Sounds tab (pads, synth, MIDI, Loop Station, piano roll) is gone — MixMage does that now, bring it in on an Aux channel. On the System default output XCaster no longer touches X\'s playback at all, so it behaves exactly like a browser until you pick a device. The first-launch prompt that downloaded and installed a virtual audio cable is removed.\n\n' +
                                 'v1.4.8 — Moves XCaster onto a current browser engine (Chromium 156, up from 128). X\'s Space stage and jumbotron came up empty on the old engine.\n\n' +
                                 'v1.4.7 — Removes a false "incoming Space audio has stopped" warning that could appear during a perfectly healthy Space, along with the automatic reconnect it triggered. Also stops several background checks from repeating work every few seconds, including one that could interrupt the broadcast of whoever is hosting.\n\n' +
                                 'v1.4.6 — Fixes the Space player minimising and re-expanding on its own. A background check was accidentally registering as a user interaction with the page every two seconds, and X treated that as you tapping the player.\n\n' +
@@ -822,154 +811,3 @@ ipcMain.handle('xfw:toggle-mixer-xview', async (_e, tabId) => {
         );
     } catch { return false; }
 });
-
-function httpsDownload(url, destPath) {
-    return new Promise((resolve, reject) => {
-        const file = fs.createWriteStream(destPath);
-        const req = https.get(url, { headers: { 'User-Agent': 'XCaster' } }, res => {
-            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-                file.close(); fs.unlinkSync(destPath);
-                return resolve(httpsDownload(res.headers.location, destPath));
-            }
-            if (res.statusCode !== 200) { reject(new Error('HTTP ' + res.statusCode)); return; }
-            res.pipe(file);
-            file.on('finish', () => file.close(() => resolve(destPath)));
-        });
-        req.on('error', err => { try { fs.unlinkSync(destPath); } catch {} reject(err); });
-    });
-}
-
-function unzip(zipPath, destDir) {
-    return new Promise((resolve, reject) => {
-        fs.mkdirSync(destDir, { recursive: true });
-        // Use PowerShell's Expand-Archive — built into Windows, no extra deps.
-        // zipPath/destDir are passed via environment variables rather than
-        // string-interpolated into the -Command text: PowerShell re-parses any
-        // argv tokens that follow -Command as more script text (quotes/`;`/`` ` ``
-        // are NOT safely "just data" there), but $env:VAR values are always
-        // treated as opaque literal strings, so this can't be used to inject
-        // additional PowerShell commands even if a path ever contained
-        // shell/PowerShell metacharacters.
-        execFile('powershell.exe',
-            ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:XCASTER_ZIP -DestinationPath $env:XCASTER_DEST -Force'],
-            { env: { ...process.env, XCASTER_ZIP: zipPath, XCASTER_DEST: destDir } },
-            (err) => err ? reject(err) : resolve(destDir)
-        );
-    });
-}
-
-// ── Virtual cable auto-installer ────────────────────────────────────────────
-// VB-Audio Virtual Cable gives XCaster a dedicated CABLE Input / CABLE Output
-// pair so the X Spaces injection output is fully isolated from desktop audio,
-// preventing the feedback loop that occurs when both share the same cable.
-
-const CABLE_SKIP_FLAG = path.join(app.getPath('userData'), 'skip-cable-check.flag');
-
-function checkCableInstalled() {
-    return new Promise((resolve) => {
-        execFile('powershell.exe', [
-            '-NoProfile', '-NonInteractive', '-Command',
-            'try { (Get-WmiObject Win32_SoundDevice).Name | Where-Object { $_ -match "CABLE" } | ConvertTo-Json } catch { "[]" }'
-        ], { timeout: 8000 }, (err, stdout) => {
-            if (err) { resolve(false); return; }
-            try {
-                const raw = (stdout || '').trim();
-                if (!raw || raw === 'null') { resolve(false); return; }
-                const items = [].concat(JSON.parse(raw));
-                resolve(items.some(n => typeof n === 'string' && /cable/i.test(n)));
-            } catch { resolve(false); }
-        });
-    });
-}
-
-async function downloadAndInstallCable() {
-    const tmpDir = path.join(os.tmpdir(), 'xcaster-vbcable');
-    fs.mkdirSync(tmpDir, { recursive: true });
-    const zipPath = path.join(tmpDir, 'VBCABLE_Driver_Pack.zip');
-
-    await httpsDownload(
-        'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip',
-        zipPath
-    );
-    await unzip(zipPath, tmpDir);
-    try { fs.unlinkSync(zipPath); } catch {}
-
-    // Prefer the 64-bit setup, fall back to 32-bit.
-    let setupExe = path.join(tmpDir, 'VBCABLE_Setup_x64.exe');
-    if (!fs.existsSync(setupExe)) setupExe = path.join(tmpDir, 'VBCABLE_Setup.exe');
-    if (!fs.existsSync(setupExe)) {
-        throw new Error('VB-Audio CABLE setup executable not found after extraction.');
-    }
-
-    // Run with UAC elevation — user will see the Windows security prompt.
-    // setupExe is passed via an environment variable, not interpolated into
-    // the -Command text — see the comment in unzip() for why that matters.
-    await new Promise((resolve, reject) => {
-        execFile('powershell.exe', [
-            '-NoProfile', '-NonInteractive', '-Command',
-            'Start-Process -FilePath $env:XCASTER_SETUP_EXE -Verb RunAs -Wait'
-        ], { timeout: 120000, env: { ...process.env, XCASTER_SETUP_EXE: setupExe } }, (err) => err ? reject(err) : resolve());
-    });
-
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
-}
-
-async function checkAndInstallVirtualCable() {
-    if (fs.existsSync(CABLE_SKIP_FLAG)) return; // user dismissed, don't nag again
-
-    const hasCable = await checkCableInstalled();
-    if (hasCable) return;
-
-    const { response } = await dialog.showMessageBox(mainWindow, {
-        type: 'question',
-        title: 'XCaster Virtual Cable',
-        message: 'Install a dedicated virtual audio cable?',
-        detail:
-            'No virtual audio cable was detected on this system.\n\n' +
-            'Without one, using the same cable for your desktop audio and X Spaces ' +
-            'injection causes feedback — X picks up your desktop audio as your mic.\n\n' +
-            'Clicking Install will download VB-Audio Virtual Cable (free) and launch ' +
-            'the installer. A Windows security (UAC) prompt will appear — click Yes ' +
-            'to allow the driver to install.',
-        buttons: ['Install', 'Not Now'],
-        defaultId: 0,
-        cancelId: 1,
-    });
-
-    if (response === 1) {
-        try { fs.writeFileSync(CABLE_SKIP_FLAG, ''); } catch {}
-        return;
-    }
-
-    try {
-        await downloadAndInstallCable();
-        await dialog.showMessageBox(mainWindow, {
-            type: 'info',
-            title: 'Virtual Cable Installed',
-            message: 'VB-Audio Virtual Cable installed successfully!',
-            detail:
-                'In the XCaster Speakers tab:\n' +
-                '  • "X Spaces Injection Output" → CABLE Input (VB-Audio Virtual Cable)\n' +
-                '  • "Monitor & Cue Output" → your headset\n\n' +
-                'In X Spaces settings, select "CABLE Output" as your microphone.\n' +
-                'Your desktop audio should go directly to your headset — not through the cable.',
-            buttons: ['OK'],
-        });
-        // Remove any existing skip flag now that cable is installed.
-        try { fs.unlinkSync(CABLE_SKIP_FLAG); } catch {}
-    } catch (err) {
-        console.warn('[XCaster] cable install failed', err);
-        await dialog.showMessageBox(mainWindow, {
-            type: 'warning',
-            title: 'Installation Failed',
-            message: 'Could not install the virtual cable automatically.',
-            detail:
-                `Error: ${err.message}\n\n` +
-                'Please download VB-Audio Virtual Cable manually from vb-audio.com, ' +
-                'install it, then restart XCaster.\n\n' +
-                'Once installed, set "X Spaces Injection Output" in the Speakers tab ' +
-                'to "CABLE Input (VB-Audio Virtual Cable)".',
-            buttons: ['OK'],
-        });
-    }
-}
