@@ -506,9 +506,10 @@ function createWindow() {
                         dialog.showMessageBox(mainWindow, {
                             type: 'info',
                             title: 'About XCaster',
-                            message: 'XCaster v1.5.0',
+                            message: 'XCaster v1.5.1',
                             detail:
                                 'Standalone Windows shell for x.com with WebRTC AGC, noise suppression, and echo cancellation disabled.\n\n' +
+                                'v1.5.1 — Aux 1 can take Mixmage directly: pick "Mixmage (direct link)" and its mix arrives straight from Mixmage over a local pipe, with no virtual cable. About 95 ms sooner than through VB-Cable, and no clock-drift crackle between the two apps.\n\n' +
                                 'v1.5.0 — XCaster is slimmer and hosts the Space; sound design moved out. The Sounds tab (pads, synth, MIDI, Loop Station, piano roll) is gone — MixMage does that now, bring it in on an Aux channel. On the System default output XCaster no longer touches X\'s playback at all, so it behaves exactly like a browser until you pick a device. The first-launch prompt that downloaded and installed a virtual audio cable is removed.\n\n' +
                                 'v1.4.8 — Moves XCaster onto a current browser engine (Chromium 156, up from 128). X\'s Space stage and jumbotron came up empty on the old engine.\n\n' +
                                 'v1.4.7 — Removes a false "incoming Space audio has stopped" warning that could appear during a perfectly healthy Space, along with the automatic reconnect it triggered. Also stops several background checks from repeating work every few seconds, including one that could interrupt the broadcast of whoever is hosting.\n\n' +
