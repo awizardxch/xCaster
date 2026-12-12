@@ -1770,7 +1770,7 @@ registerProcessor('xcaster-mixmage', XcasterMixmage);
         <div id="xfw-panel" role="dialog" aria-label="XCaster audio">
             <div class="xfw-header">
                 <div class="xfw-title">XCaster</div>
-                <div class="xfw-version">v1.5.1</div>
+                <div class="xfw-version">v1.5.2</div>
             </div>
 
             <!-- PERSISTENT METERS (always visible) -->

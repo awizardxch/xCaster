@@ -9,19 +9,23 @@ It ships its own Chromium (via Electron), disables WebRTC AGC at the engine leve
 ## Download
 
 **Windows (x64)**
-[XCaster v1.5.1 — XCaster-win32-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.1/XCaster-win32-x64.zip)
+[XCaster v1.5.2 — XCaster-win32-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.2/XCaster-win32-x64.zip)
 
 **macOS (Apple Silicon / arm64)**
-[XCaster v1.5.1 — XCaster-darwin-arm64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.1/XCaster-darwin-arm64.zip)
+[XCaster v1.5.2 — XCaster-darwin-arm64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.2/XCaster-darwin-arm64.zip)
 
 **macOS (Intel / x64)**
-[XCaster v1.5.1 — XCaster-darwin-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.1/XCaster-darwin-x64.zip)
+[XCaster v1.5.2 — XCaster-darwin-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.2/XCaster-darwin-x64.zip)
 
 Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no installer required.
 
 > **macOS note:** First launch requires right-click → Open to bypass Gatekeeper (app is not notarized).
 
 ---
+
+## What's new in v1.5.2
+
+- **The Mixmage link recovers at once from a stall.** When XCaster is busy for a moment, or Mixmage connects with a burst, audio can queue up in Aux 1's link buffer. It used to drain at the 0.3% drift correction, leaving Aux 1 100–150 ms late for many seconds; now the stale audio is skipped in one step and the link is back to about 40 ms.
 
 ## What's new in v1.5.1
 
