@@ -325,6 +325,9 @@ class XcasterMixmage extends AudioWorkletProcessor {
       if (fill < this.target) { oL.fill(0); oR.fill(0); return true; }
       this.playing = true; this.avg = fill;
     }
+    // Far more than the target held (a stall, or a burst on connect): skip ahead to the target
+    // rather than drain it at 0.3% speed, which would leave the link late for many seconds.
+    if (fill > this.target * 2 + 960) { this.r = this.w - this.target; this.avg = this.target; }
     this.avg += (fill - this.avg) * 0.005;
     const err = (this.avg - this.target) / this.target;
     const ratio = this.base * (1 + Math.max(-0.003, Math.min(0.003, err * 0.004)));
