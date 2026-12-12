@@ -23,6 +23,16 @@ Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no 
 
 ---
 
+## What's new in v1.5.1 (source)
+
+### Mixmage, direct
+- **Aux 1 → Mixmage (direct link)** takes [Mixmage](https://github.com/awizardxch/MixMage)'s whole mix straight from Mixmage over a local pipe (`\\.\pipe\mixmage-link`), with no virtual cable in between.
+- Measured on a UMC404HD rig: about **30–60 ms** from Mixmage to XCaster's mixer, against **142 ms** through VB-Cable.
+- A short buffer follows the difference between the two apps' audio clocks, so the link never drops or repeats a chunk (the crackle a cable hop can make).
+- Nothing else changes: the input feeds Aux 1's gain, monitor and cue exactly as a device does. With Mixmage closed, Aux 1 waits and reconnects by itself.
+
+The download links above are still v1.5.0; build from source (`npm run package`) for the link.
+
 ## What's new in v1.5.0
 
 XCaster does one job: host the Space. Sound design lives in MixMage.

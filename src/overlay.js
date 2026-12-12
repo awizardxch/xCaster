@@ -290,6 +290,94 @@ class XCasterPitch extends AudioWorkletProcessor {
 registerProcessor('xcaster-pitch',XCasterPitch);
 `;
 
+    // ── Mixmage direct link ───────────────────────────────────────────────
+    // Aux 1 can take Mixmage's mix straight from its pipe (see preload.js) instead of a virtual cable.
+    // The worklet keeps a short buffer and steers its read speed a little, so the two apps' audio
+    // clocks drifting apart never drop or repeat a chunk (the crackle a cable hop can make).
+    const _MIXMAGE_WORKLET_SRC = `
+class XcasterMixmage extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.size = 1 << 16;
+    this.L = new Float32Array(this.size);
+    this.R = new Float32Array(this.size);
+    this.w = 0; this.r = 0;
+    this.target = 1024;      // frames held back: Mixmage sends in bursts of about 10 ms
+    this.avg = 0; this.playing = false; this.base = 1;
+    this.low = 1e9; this.underruns = 0; this.lastUnderruns = 0; this.t = 0;
+    this.port.onmessage = (e) => {
+      const d = e.data.data, ch = e.data.channels || 2;
+      this.base = e.data.rate / sampleRate;
+      const n = d.length / ch, m = this.size - 1;
+      for (let i = 0; i < n; i++) {
+        const k = (this.w + i) & m;
+        this.L[k] = d[i * ch];
+        this.R[k] = ch > 1 ? d[i * ch + 1] : d[i * ch];
+      }
+      this.w += n;
+      if (this.w - this.r > this.size / 2) this.r = this.w - this.target;  // fell far behind: catch up
+    };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], oL = out[0], oR = out[1] || out[0], n = oL.length, m = this.size - 1;
+    const fill = this.w - this.r;
+    if (!this.playing) {
+      if (fill < this.target) { oL.fill(0); oR.fill(0); return true; }
+      this.playing = true; this.avg = fill;
+    }
+    this.avg += (fill - this.avg) * 0.005;
+    const err = (this.avg - this.target) / this.target;
+    const ratio = this.base * (1 + Math.max(-0.003, Math.min(0.003, err * 0.004)));
+    for (let i = 0; i < n; i++) {
+      if (this.w - this.r < 2) { oL[i] = 0; oR[i] = 0; continue; }
+      const p = Math.floor(this.r), f = this.r - p, a = p & m, b = (p + 1) & m;
+      oL[i] = this.L[a] + (this.L[b] - this.L[a]) * f;
+      oR[i] = this.R[a] + (this.R[b] - this.R[a]) * f;
+      this.r += ratio;
+    }
+    if (this.w - this.r < 2) { this.playing = false; this.underruns++; this.target = Math.min(4800, this.target + 256); }  // ran dry: a little more margin
+    this.low = Math.min(this.low, fill);
+    if ((this.t += n) >= sampleRate) {
+      // A steady second with room to spare gives margin back, so a rough start (an app loading)
+      // does not leave the link slow for good.
+      if (this.underruns === this.lastUnderruns && this.low > 512) this.target = Math.max(768, this.target - Math.min(256, (this.low - 384) / 2));
+      this.lastUnderruns = this.underruns;
+      this.port.postMessage({ stats: { target: this.target, low: this.low, avg: Math.round(this.avg), underruns: this.underruns, block: n } });
+      this.t = 0; this.low = 1e9;
+    }
+    return true;
+  }
+}
+registerProcessor('xcaster-mixmage', XcasterMixmage);
+`;
+    let _mixmageModule = null;
+    let mixmageNode = null;
+    let mixmageState = 'waiting';
+
+    async function mixmageLinkNode(ctx) {
+        if (mixmageNode) return mixmageNode;
+        const bridge = window.xfwMixmageLink;
+        if (!bridge) { console.warn('[XCaster] Mixmage link bridge missing'); return null; }
+        if (!_mixmageModule) {
+            const url = URL.createObjectURL(new Blob([_MIXMAGE_WORKLET_SRC], { type: 'application/javascript' }));
+            _mixmageModule = ctx.audioWorklet.addModule(url).catch((err) => { _mixmageModule = null; throw err; });
+        }
+        await _mixmageModule;
+        const node = new AudioWorkletNode(ctx, 'xcaster-mixmage', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+        bridge.open(
+            (data, rate, channels) => node.port.postMessage({ data, rate, channels }, [data.buffer]),
+            (state) => { mixmageState = state; console.info('[XCaster] Mixmage link', state); populateInputs().catch(() => {}); },
+        );
+        mixmageNode = node;
+        return node;
+    }
+
+    function mixmageLinkClose() {
+        try { window.xfwMixmageLink && window.xfwMixmageLink.close(); } catch {}
+        if (mixmageNode) { try { mixmageNode.disconnect(); } catch {} mixmageNode = null; }
+        mixmageState = 'waiting';
+    }
+
     let _pitchWorkletURL = null;
     let _pitchWorkletPromise = null;
     let _pitchWorkletLoaded = false;
@@ -824,7 +912,12 @@ registerProcessor('xcaster-pitch',XCasterPitch);
             micSrcNode = audioCtx.createMediaStreamSource(micRawStream);
             watchStream(micRawStream, () => rebuildMic());
         }
-        if (settings.auxDeviceId && settings.auxDeviceId !== 'none' && !auxRawStream) {
+        if (settings.auxDeviceId === 'mixmage') {
+            if (!auxSrcNode) {
+                try { auxSrcNode = await mixmageLinkNode(audioCtx); }
+                catch (err) { console.warn('[XCaster] Mixmage link failed', err); }
+            }
+        } else if (settings.auxDeviceId && settings.auxDeviceId !== 'none' && !auxRawStream) {
             try { auxRawStream = await acquireDevice(settings.auxDeviceId, {
                 autoGainControl: settings.auxAutoGainControl,
                 noiseSuppression: settings.auxNoiseSuppression,
@@ -861,6 +954,7 @@ registerProcessor('xcaster-pitch',XCasterPitch);
     async function rebuildAux() {
         try { if (auxRawStream) auxRawStream.getTracks().forEach(t => t.stop()); } catch {}
         auxRawStream = null; auxSrcNode = null;
+        if (settings.auxDeviceId !== 'mixmage') mixmageLinkClose();
         if (!settings.auxDeviceId || settings.auxDeviceId === 'none') {
             buildGraph(); replaceTracksOnActivePCs(); return;
         }
@@ -1673,7 +1767,7 @@ registerProcessor('xcaster-pitch',XCasterPitch);
         <div id="xfw-panel" role="dialog" aria-label="XCaster audio">
             <div class="xfw-header">
                 <div class="xfw-title">XCaster</div>
-                <div class="xfw-version">v1.5.0</div>
+                <div class="xfw-version">v1.5.1</div>
             </div>
 
             <!-- PERSISTENT METERS (always visible) -->
@@ -1745,7 +1839,7 @@ registerProcessor('xcaster-pitch',XCasterPitch);
                     <label class="xfw-label" for="xfw-aux">Aux 1 device — desktop audio</label>
                     <select id="xfw-aux" class="xfw-select"></select>
                     <div class="xfw-help" style="margin-top:6px;color:var(--xfw-muted);font-size:11px;">
-                        Desktop system audio (e.g. via VB-CABLE). Set to <b>None</b> to disable.
+                        Desktop system audio (e.g. via VB-CABLE). <b>Mixmage (direct link)</b> takes Mixmage's mix straight from Mixmage, with no cable and its delay. Set to <b>None</b> to disable.
                     </div>
                 </div>
                 <div class="xfw-section">
@@ -2056,7 +2150,10 @@ registerProcessor('xcaster-pitch',XCasterPitch);
         const auxSel = document.getElementById('xfw-aux');
         if (auxSel) {
             auxSel.innerHTML = '';
-            const auxOpts = [{ deviceId: 'none', label: 'None (disabled)' }, ...devs];
+            const mixmageLabel = settings.auxDeviceId === 'mixmage'
+                ? `Mixmage (direct link) — ${mixmageState === 'connected' ? 'connected' : 'waiting for Mixmage'}`
+                : 'Mixmage (direct link)';
+            const auxOpts = [{ deviceId: 'none', label: 'None (disabled)' }, { deviceId: 'mixmage', label: mixmageLabel }, ...devs];
             for (const d of auxOpts) {
                 const o = document.createElement('option');
                 o.value = d.deviceId || 'none';
