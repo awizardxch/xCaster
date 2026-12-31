@@ -1770,7 +1770,7 @@ registerProcessor('xcaster-mixmage', XcasterMixmage);
         <div id="xfw-panel" role="dialog" aria-label="XCaster audio">
             <div class="xfw-header">
                 <div class="xfw-title">XCaster</div>
-                <div class="xfw-version">v1.5.2</div>
+                <div class="xfw-version">v1.5.3</div>
             </div>
 
             <!-- PERSISTENT METERS (always visible) -->
@@ -2764,6 +2764,23 @@ registerProcessor('xcaster-mixmage', XcasterMixmage);
                 }
             }
         } catch { /* ignore */ }
+        // A peer connection is not the only way this tab carries audio. Listening
+        // to a Space plays over HLS through a media element, and the mixer can be
+        // running on its own inputs (mic, aux, Mixmage, tab capture) before or
+        // without a Space. Both must keep their timers when the tab is hidden.
+        if (!live) {
+            try {
+                live = !!(audioCtx && audioCtx.state === 'running'
+                    && (micSrcNode || auxSrcNode || aux2SrcNode || xcastSrcNodes.length));
+            } catch { /* ignore */ }
+        }
+        if (!live) {
+            try {
+                for (const m of document.querySelectorAll('audio, video')) {
+                    if (!m.paused && !m.muted && m.volume > 0 && m.readyState > 2) { live = true; break; }
+                }
+            } catch { /* ignore */ }
+        }
         try { window.__xfwAudioActive = live; } catch { /* ignore */ }
     }
 
