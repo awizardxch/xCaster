@@ -8,6 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { pathToFileURL } = require('url');
+const { execFile } = require('child_process');
 
 // True only for x.com / twitter.com (and their subdomains). Used to scope both
 // the response-header stripping and the sensitive permission grants (mic,
@@ -157,8 +158,8 @@ function raiseMainProcessPriorityWindows() {
 // goes back to v0.5 and is untouched by the tab-switch throttle fix in v1.4.3,
 // which only governs Chromium's own per-view throttling.
 //
-// Raise them only while a Space is actually live, and restore them afterwards
-// so an idle XCaster stays a well-behaved background app.
+// They are raised for as long as XCaster runs and restored when it exits; see
+// applyAudioPathPriority for why "only while a Space is live" was not enough.
 const _raisedPids = new Map(); // pid -> priority observed before we raised it
 
 function _trySetPriority(pid, priority) {
@@ -187,25 +188,90 @@ function restoreAllProcessPriorities() {
     for (const pid of [..._raisedPids.keys()]) restoreProcessPriority(pid);
 }
 
-// Chromium's audio mixing/output lives in its own utility process.
-function audioServicePids() {
+// Chromium mixes and outputs audio in its Audio Service utility process, and
+// every WebRTC packet of a Space goes through its Network Service. Both sit in
+// the audio path as much as the renderer does.
+function audioPathServicePids() {
     const pids = [];
     try {
         for (const m of app.getAppMetrics()) {
             const name = String(m.name || m.serviceName || '').toLowerCase();
-            if (name.includes('audio')) pids.push(m.pid);
+            if (name.includes('audio') || name.includes('network')) pids.push(m.pid);
         }
     } catch { /* ignore */ }
     return pids;
 }
 
-// Raise the renderers hosting live Spaces plus the audio service; drop anything
-// we raised that is no longer carrying audio.
-function applyLiveAudioPriority(livePids) {
-    const wanted = new Set(livePids.filter(Boolean));
-    if (wanted.size) for (const pid of audioServicePids()) wanted.add(pid);
+// Keep the audio path raised for as long as XCaster runs: every X tab's
+// renderer plus the audio and network services.
+//
+// This used to apply only while a tab reported a live Space, judged by an
+// RTCPeerConnection being connected. Measured on a running v1.5.2 with audio
+// flowing (seven time-critical audio threads in the renderer), the renderer and
+// both services were still at Normal: listening to a Space plays over HLS with
+// no peer connection at all, and a mixer fed by Mixmage has none either. So the
+// raise never happened in exactly the sessions that needed it, and opening
+// another program took the foreground boost away from an unraised process.
+function applyAudioPathPriority(rendererPids) {
+    const wanted = new Set(rendererPids.filter(Boolean));
+    for (const pid of audioPathServicePids()) wanted.add(pid);
     for (const pid of wanted) raiseProcessPriority(pid);
     for (const pid of [..._raisedPids.keys()]) if (!wanted.has(pid)) restoreProcessPriority(pid);
+}
+
+// ---------- Windows power throttling opt-out ------------------------------
+// Process priority is only half of "stay a top resource". Left alone, Windows
+// decides per process whether to power-throttle it once its window is covered
+// or in the background: EcoQoS (threads steered to efficiency cores at a lower
+// clock) and ignored timer-resolution requests (timers fall back to 15.6 ms
+// ticks). Either one makes an audio callback miss its deadline, which is heard
+// as skipping the moment another program takes the foreground.
+//
+// The documented opt-out is SetProcessInformation(ProcessPowerThrottling) with
+// both controls taken and both states off. Node and Electron expose no call for
+// it, so one hidden PowerShell runs it for the pids that have not had it yet.
+// It only removes a throttle; it does not raise anything above its priority.
+const _qosDonePids = new Set();
+let _qosBusy = false;
+const _QOS_SCRIPT = [
+    "$ErrorActionPreference = 'Stop'",
+    "Add-Type -Namespace XCaster -Name Qos -MemberDefinition '",
+    '[StructLayout(LayoutKind.Sequential)] public struct PPT { public uint Version; public uint ControlMask; public uint StateMask; }',
+    '[DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);',
+    '[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);',
+    '[DllImport("kernel32.dll")] public static extern bool SetProcessInformation(IntPtr h, int cls, ref PPT info, int size);',
+    "'",
+    "foreach ($id in ($env:XCASTER_QOS_PIDS -split ',')) {",
+    '    $h = [XCaster.Qos]::OpenProcess(0x0200, $false, [int]$id)',
+    '    if ($h -eq [IntPtr]::Zero) { continue }',
+    '    $p = New-Object XCaster.Qos+PPT; $p.Version = 1; $p.ControlMask = 5; $p.StateMask = 0',
+    '    if ([XCaster.Qos]::SetProcessInformation($h, 4, [ref]$p, 12)) { Write-Output $id }',
+    '    [void][XCaster.Qos]::CloseHandle($h)',
+    '}',
+].join('\n');
+const _QOS_COMMAND = Buffer.from(_QOS_SCRIPT, 'utf16le').toString('base64');
+
+function optOutOfPowerThrottling() {
+    if (process.platform !== 'win32' || _qosBusy) return;
+    const live = new Set([process.pid]);
+    try { for (const m of app.getAppMetrics()) if (m.pid) live.add(m.pid); } catch { /* ignore */ }
+    for (const pid of [..._qosDonePids]) if (!live.has(pid)) _qosDonePids.delete(pid); // pids get reused
+    const todo = [...live].filter(pid => !_qosDonePids.has(pid));
+    if (!todo.length) return;
+    _qosBusy = true;
+    // The pids travel in an environment variable, never in the command text.
+    execFile('powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', _QOS_COMMAND],
+        { timeout: 20000, windowsHide: true, env: { ...process.env, XCASTER_QOS_PIDS: todo.join(',') } },
+        (err, stdout) => {
+            _qosBusy = false;
+            const done = String(stdout || '').split(/\s+/).map(Number).filter(Boolean);
+            for (const pid of done) _qosDonePids.add(pid);
+            if (err) console.warn('[XCaster] power-throttling opt-out failed', err.message);
+            else if (done.length) console.log('[XCaster] power throttling off for pids', done.join(','));
+            // A pid that could not be opened is retried on the next pass; it is
+            // usually a process that exited between the listing and the call.
+        });
 }
 
 // Applying these is NOT free. Electron's setBackgroundThrottling() can force a
@@ -268,16 +334,13 @@ async function viewHasLiveAudio(view) {
 async function enforceNoThrottleOnAllViews() {
     if (mainWindow?.webContents) enforceNoThrottleOnWebContents(mainWindow.webContents);
     const visible = mainWindow ? new Set(mainWindow.getBrowserViews()) : new Set();
-    const livePids = [];
+    const rendererPids = [];
     for (const [, view] of xViews) {
         if (!view?.webContents || view.webContents.isDestroyed()) continue;
-        // Ask every view, visible or not: a VISIBLE tab still needs its renderer
-        // raised when the whole window is in the background, which is the case
-        // Chromium's own throttling switches do not cover.
+        // Every X tab's renderer stays raised (see applyAudioPathPriority). The
+        // live-audio answer now only decides Chromium's own throttling below.
+        try { rendererPids.push(view.webContents.getOSProcessId()); } catch { /* ignore */ }
         const live = await viewHasLiveAudio(view);
-        if (live) {
-            try { livePids.push(view.webContents.getOSProcessId()); } catch { /* ignore */ }
-        }
         if (visible.has(view)) {
             enforceNoThrottleOnWebContents(view.webContents);
         } else if (live) {
@@ -288,7 +351,8 @@ async function enforceNoThrottleOnAllViews() {
             allowThrottleOnWebContents(view.webContents);
         }
     }
-    applyLiveAudioPriority(livePids);
+    applyAudioPathPriority(rendererPids);
+    optOutOfPowerThrottling();
 }
 
 function createWindow() {
@@ -389,8 +453,8 @@ function createWindow() {
     mainWindow.on('enter-html-full-screen', updateXViewBounds);
     mainWindow.on('leave-html-full-screen', updateXViewBounds);
 
-    // Raise the main process priority without spawning terminal processes.
-    // Renderer throttling is handled by Chromium flags and webContents settings above.
+    // Raise the main process priority. The audio path's other processes are
+    // raised and opted out of Windows power throttling by the reconcile above.
     raiseMainProcessPriorityWindows();
 
     // The shell window (shell.html) does not itself open new windows.
@@ -506,9 +570,10 @@ function createWindow() {
                         dialog.showMessageBox(mainWindow, {
                             type: 'info',
                             title: 'About XCaster',
-                            message: 'XCaster v1.5.2',
+                            message: 'XCaster v1.5.3',
                             detail:
                                 'Standalone Windows shell for x.com with WebRTC AGC, noise suppression, and echo cancellation disabled.\n\n' +
+                                'v1.5.3 — Audio no longer skips when you open or switch to another program. The processes that carry the sound (the X tab, the audio service and the network service) now stay raised for the whole session instead of only while a hosted Space is connected, and XCaster opts out of the Windows power throttling that slows a covered or background app.\n\n' +
                                 'v1.5.2 — The Mixmage link recovers at once from a stall: a burst of queued audio (on connect, or after XCaster was busy) is skipped instead of drained slowly, which could leave Aux 1 100+ ms late for many seconds.\n\n' +
                                 'v1.5.1 — Aux 1 can take Mixmage directly: pick "Mixmage (direct link)" and its mix arrives straight from Mixmage over a local pipe, with no virtual cable. About 95 ms sooner than through VB-Cable, and no clock-drift crackle between the two apps.\n\n' +
                                 'v1.5.0 — XCaster is slimmer and hosts the Space; sound design moved out. The Sounds tab (pads, synth, MIDI, Loop Station, piano roll) is gone — MixMage does that now, bring it in on an Aux channel. On the System default output XCaster no longer touches X\'s playback at all, so it behaves exactly like a browser until you pick a device. The first-launch prompt that downloaded and installed a virtual audio cable is removed.\n\n' +

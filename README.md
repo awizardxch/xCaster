@@ -23,6 +23,13 @@ Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no 
 
 ---
 
+## What's new in v1.5.3 (unreleased)
+
+- **Audio no longer skips when you open or switch to another program.** XCaster raised the processes that carry sound only while a hosted Space was connected. Listening to a Space, or running the mixer from Mixmage, never counted, so those sessions ran at normal priority and lost out the moment another program took the foreground.
+- The X tab, the audio service and the network service now stay at above-normal priority for as long as XCaster runs.
+- Every XCaster process opts out of Windows power throttling (efficiency-core scheduling and coarse timers for covered or background apps).
+- A hidden tab that is playing a Space or running the mixer keeps its timers, not only one with a connected call.
+
 ## What's new in v1.5.2
 
 - **The Mixmage link recovers at once from a stall.** When XCaster is busy for a moment, or Mixmage connects with a burst, audio can queue up in Aux 1's link buffer. It used to drain at the 0.3% drift correction, leaving Aux 1 100–150 ms late for many seconds; now the stale audio is skipped in one step and the link is back to about 40 ms.
