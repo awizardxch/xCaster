@@ -9,13 +9,13 @@ It ships its own Chromium (via Electron), disables WebRTC AGC at the engine leve
 ## Download
 
 **Windows (x64)**
-[XCaster v1.5.2 — XCaster-win32-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.2/XCaster-win32-x64.zip)
+[XCaster v1.5.3 — XCaster-win32-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.3/XCaster-win32-x64.zip)
 
 **macOS (Apple Silicon / arm64)**
-[XCaster v1.5.2 — XCaster-darwin-arm64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.2/XCaster-darwin-arm64.zip)
+[XCaster v1.5.3 — XCaster-darwin-arm64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.3/XCaster-darwin-arm64.zip)
 
 **macOS (Intel / x64)**
-[XCaster v1.5.2 — XCaster-darwin-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.2/XCaster-darwin-x64.zip)
+[XCaster v1.5.3 — XCaster-darwin-x64.zip](https://github.com/awizardxch/xCaster/releases/download/v1.5.3/XCaster-darwin-x64.zip)
 
 Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no installer required.
 
@@ -23,7 +23,7 @@ Extract the zip and run `XCaster.exe` (Windows) or `XCaster.app` (macOS) — no 
 
 ---
 
-## What's new in v1.5.3 (unreleased)
+## What's new in v1.5.3
 
 - **Audio no longer skips when you open or switch to another program.** XCaster raised the processes that carry sound only while a hosted Space was connected. Listening to a Space, or running the mixer from Mixmage, never counted, so those sessions ran at normal priority and lost out the moment another program took the foreground.
 - The X tab, the audio service and the network service now stay at above-normal priority for as long as XCaster runs.
